@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Voice Splitter: separate voice from background music</title>
+    <meta name="description" content="Separate voice from background music in your browser. Free, private, nothing is uploaded." />
+    <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+    <main>
+        <header>
+            <h1>Voice Splitter</h1>
+            <p class="lead">Separate the voice from the background music. Runs in your browser, so nothing is uploaded.</p>
+            <p id="device" class="badge">Checking your device…</p>
+        </header>
+
+        <label id="drop" class="drop" tabindex="0">
+            <input id="file" type="file" accept="audio/*,video/*" hidden />
+            <strong>Drop an audio or video file</strong>
+            <span>or click to choose · MP3, WAV, M4A, FLAC, MP4…</span>
+        </label>
+
+        <section id="input" class="card" hidden>
+            <div class="row">
+                <div>
+                    <div id="file-name" class="title"></div>
+                    <div id="file-info" class="muted"></div>
+                </div>
+            </div>
+            <audio id="original" controls></audio>
+            <fieldset class="modes">
+                <label><input type="radio" name="mode" value="voice" checked /> Voice + Background</label>
+                <label><input type="radio" name="mode" value="stems" /> 4 stems (vocals, drums, bass, other)</label>
+            </fieldset>
+            <button id="go" class="primary">Separate</button>
+            <p id="warn" class="muted small" hidden></p>
+        </section>
+
+        <section id="work" class="card" hidden>
+            <div class="row">
+                <span id="stage">Starting…</span>
+                <span id="eta" class="muted"></span>
+            </div>
+            <div class="bar"><div id="bar-fill"></div></div>
+            <button id="cancel" class="ghost">Cancel</button>
+        </section>
+
+        <p id="error" class="error" hidden></p>
+
+        <section id="results" hidden>
+            <div class="row">
+                <h2>Result</h2>
+                <span id="summary" class="muted small"></span>
+            </div>
+            <div id="tracks"></div>
+        </section>
+
+        <footer class="muted small">
+            <p>The first run downloads the AI model once (about 170&nbsp;MB). After that it loads from your browser's cache.
+                Works best in Chrome, Edge or Safari with GPU acceleration (WebGPU). Without it, the CPU is used, which is much slower.</p>
+            <p>Model: <a href="https://github.com/facebookresearch/demucs">HTDemucs v4</a> by Meta (MIT) ·
+                ONNX export: <a href="https://huggingface.co/webnn/stem-separator">webnn/stem-separator</a> (MIT) ·
+                Runtime: <a href="https://onnxruntime.ai">ONNX Runtime Web</a></p>
+        </footer>
+    </main>
+    <script type="module" src="app.js"></script>
+</body>
+</html>
