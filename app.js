@@ -1,4 +1,4 @@
-import { SAMPLE_RATE, segmentCount } from "./dsp.js";
+import { SAMPLE_RATE } from "./dsp.js?v=2";
 
 const $ = id => document.getElementById(id);
 const els = {
@@ -10,9 +10,14 @@ const els = {
 };
 
 let worker = null;
-let audio = null; // { left, right, name, duration }
+let audio = null; // { file, name, left, right }; the samples move to the worker on each run
 let urls = [];
 let hasGPU = false;
+// Phones and tablets kill pages that use a lot of memory, so they get the smaller model.
+// iPads report themselves as Macs, but Macs have no touch screen.
+const lite =
+    /iPhone|iPad|iPod|Android/.test(navigator.userAgent) ||
+    (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 // ---------- device check ----------
 (async () => {
@@ -49,15 +54,13 @@ async function loadFile(file) {
     els.warn.hidden = true;
     revoke();
     els.original.src = track(URL.createObjectURL(file));
+    audio = null;
     try {
-        const ctx = new OfflineAudioContext(2, 1, SAMPLE_RATE); // decodes and resamples to 44.1 kHz
-        const buf = await ctx.decodeAudioData(await file.arrayBuffer());
-        const left = buf.getChannelData(0).slice();
-        const right = buf.numberOfChannels > 1 ? buf.getChannelData(1).slice() : left.slice();
-        audio = { left, right, name: file.name.replace(/\.[^.]+$/, ""), duration: buf.duration };
-        els.fileInfo.textContent = `${formatTime(buf.duration)} · ${buf.numberOfChannels === 1 ? "mono" : "stereo"}`;
+        const { left, right, duration, channels } = await decode(file);
+        audio = { file, left, right, name: file.name.replace(/\.[^.]+$/, "") };
+        els.fileInfo.textContent = `${formatTime(duration)} · ${channels === 1 ? "mono" : "stereo"}`;
         els.go.disabled = false;
-        if (buf.duration > 15 * 60) {
+        if (duration > 15 * 60) {
             els.warn.hidden = false;
             els.warn.textContent =
                 "Long file: this needs a lot of memory and time. If the tab crashes, split the file into shorter parts.";
@@ -69,25 +72,51 @@ async function loadFile(file) {
     }
 }
 
+async function decode(file) {
+    const ctx = new OfflineAudioContext(2, 1, SAMPLE_RATE); // decodes and resamples to 44.1 kHz
+    const buf = await ctx.decodeAudioData(await file.arrayBuffer());
+    const left = buf.getChannelData(0).slice();
+    const right = buf.numberOfChannels > 1 ? buf.getChannelData(1).slice() : left.slice();
+    return { left, right, duration: buf.duration, channels: buf.numberOfChannels };
+}
+
 // ---------- separation ----------
 els.go.addEventListener("click", start);
 els.cancel.addEventListener("click", () => {
-    worker?.terminate();
-    worker = null; // the model stays cached, so restarting is quick
+    run++;
+    stopWorker();
     setBusy(false);
 });
 
-function start() {
+function stopWorker() {
+    worker?.terminate();
+    worker = null; // the model stays cached, so restarting is quick
+}
+
+let run = 0; // goes up on start and cancel, so a cancelled start can tell it is stale
+
+async function start() {
     if (!audio) return;
     showError("");
     els.results.hidden = true;
     setBusy(true);
     setProgress(0, "Starting…", "");
     const mode = document.querySelector("input[name=mode]:checked").value;
-    const segments = segmentCount(audio.left.length);
+    const thisRun = ++run;
+    if (!audio.left) {
+        try {
+            Object.assign(audio, await decode(audio.file));
+        } catch {
+            if (thisRun !== run) return;
+            setBusy(false);
+            showError("Couldn't read this file again. Please choose it once more.");
+            return;
+        }
+        if (thisRun !== run) return;
+    }
     let segStart = 0;
 
-    worker ??= new Worker("worker.js", { type: "module" });
+    worker ??= new Worker("worker.js?v=2", { type: "module" });
     worker.onmessage = ({ data: m }) => {
         if (m.type === "download") {
             const pct = (m.loaded / m.total) * 100;
@@ -99,7 +128,7 @@ function start() {
         } else if (m.type === "status") {
             els.stage.textContent = m.text;
             if (m.text.startsWith("Separating")) {
-                setProgress(0, m.text, `0 / ${segments}`);
+                setProgress(0, m.text, "");
                 segStart = performance.now();
             }
         } else if (m.type === "progress") {
@@ -107,6 +136,7 @@ function start() {
             const left = (elapsed / m.done) * (m.total - m.done);
             setProgress((m.done / m.total) * 100, "Separating…", m.done < m.total ? `about ${formatTime(left)} left` : "");
         } else if (m.type === "result") {
+            if (lite) stopWorker(); // frees the model's memory for playback
             setBusy(false);
             showResults(m);
         } else if (m.type === "error") {
@@ -119,17 +149,17 @@ function start() {
         showError("The separator crashed (possibly out of memory). Try a shorter file. " + (e.message || ""));
         worker = null;
     };
-    // Send copies so the original stays available for another run.
-    const left = audio.left.slice();
-    const right = audio.right.slice();
-    worker.postMessage({ type: "separate", left, right, mode }, [left.buffer, right.buffer]);
+    // Moved, not copied, to save memory. Another run decodes the file again.
+    const { left, right } = audio;
+    audio.left = audio.right = null;
+    worker.postMessage({ type: "separate", left, right, mode, lite }, [left.buffer, right.buffer]);
 }
 
 // ---------- results ----------
 function showResults({ tracks, backend, seconds }) {
     els.tracks.textContent = "";
     for (const t of tracks) {
-        const url = track(URL.createObjectURL(new Blob([t.wav], { type: "audio/wav" })));
+        const url = track(URL.createObjectURL(t.wav));
         const card = document.createElement("div");
         card.className = "card track";
         card.dataset.key = t.key;

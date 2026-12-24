@@ -1,8 +1,36 @@
-// 16-bit stereo PCM WAV encoder and waveform peak extraction.
+// Streams 16-bit stereo PCM into a WAV Blob, and collects waveform peaks along the way.
+// Each finished piece goes straight into a Blob, so a whole track never sits in the JS heap.
 
-export function encodeWav(left, right, sampleRate) {
-    const n = left.length;
-    const buffer = new ArrayBuffer(44 + n * 4);
+export class WavWriter {
+    constructor(totalSamples, sampleRate, peakCount = 800) {
+        this.parts = [wavHeader(totalSamples, sampleRate)];
+        this.peaks = new Float32Array(peakCount);
+        this.step = Math.max(1, Math.floor(totalSamples / peakCount));
+    }
+
+    // Pieces must arrive in order; `start` is the position of the first sample in the track.
+    write(start, left, right) {
+        const n = left.length;
+        const pcm = new Int16Array(2 * n);
+        for (let i = 0; i < n; i++) {
+            const l = left[i];
+            const r = right[i];
+            pcm[2 * i] = Math.max(-32768, Math.min(32767, Math.round(l * 32767)));
+            pcm[2 * i + 1] = Math.max(-32768, Math.min(32767, Math.round(r * 32767)));
+            const p = Math.floor((start + i) / this.step);
+            const a = Math.max(Math.abs(l), Math.abs(r));
+            if (p < this.peaks.length && a > this.peaks[p]) this.peaks[p] = a;
+        }
+        this.parts.push(new Blob([pcm]));
+    }
+
+    finish() {
+        return new Blob(this.parts, { type: "audio/wav" });
+    }
+}
+
+function wavHeader(n, sampleRate) {
+    const buffer = new ArrayBuffer(44);
     const v = new DataView(buffer);
     const str = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
     str(0, "RIFF");
@@ -17,25 +45,5 @@ export function encodeWav(left, right, sampleRate) {
     v.setUint16(34, 16, true);
     str(36, "data");
     v.setUint32(40, n * 4, true);
-    const pcm = new Int16Array(buffer, 44);
-    for (let i = 0; i < n; i++) {
-        pcm[2 * i] = Math.max(-32768, Math.min(32767, Math.round(left[i] * 32767)));
-        pcm[2 * i + 1] = Math.max(-32768, Math.min(32767, Math.round(right[i] * 32767)));
-    }
     return buffer;
-}
-
-export function computePeaks(left, right, count = 800) {
-    const peaks = new Float32Array(count);
-    const step = Math.max(1, Math.floor(left.length / count));
-    for (let p = 0; p < count; p++) {
-        let max = 0;
-        const end = Math.min(left.length, (p + 1) * step);
-        for (let i = p * step; i < end; i++) {
-            const a = Math.max(Math.abs(left[i]), Math.abs(right[i]));
-            if (a > max) max = a;
-        }
-        peaks[p] = max;
-    }
-    return peaks;
 }
