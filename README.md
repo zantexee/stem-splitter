@@ -20,6 +20,17 @@ It's a static site: no server and no uploads, so it can be hosted for free on Gi
 | `worker.js` | Model download + cache, WebGPU/CPU session, runs the separation off the main thread |
 | `dsp.js` | HTDemucs pre/post-processing and the segment loop |
 | `wav.js` | WAV encoder and waveform peaks |
+| `models/htdemucs_fwd_63.onnx` | Short-segment model graph for phones; uses the same downloaded weights |
+| `tools/shorten_model.py` | Makes that graph from the original ONNX export |
+
+## Phones and tablets
+
+The original model works on 7.8 s of audio at a time and peaks at about 2.5 GB of memory, which makes iPhone Safari
+reload the page or show "A problem repeatedly occurred". Phones and tablets therefore use the same model on 1.5 s pieces.
+On two test songs this changed the separation quality by about 0.2 dB. Computers still use the full-length model.
+
+When you change a `.js` file, raise the `?v=` number in `index.html`, `app.js` and `worker.js`, so browsers don't mix
+old and new files.
 
 ## Run locally
 
